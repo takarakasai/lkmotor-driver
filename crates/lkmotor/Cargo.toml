@@ -1,14 +1,14 @@
 [package]
-name = "mg4005"
+name = "lkmotor"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
-description = "Driver for the LKMTech MG4005 servo motor over RS485"
+description = "Driver for the LKMTech V3 servo motor family (MG / MS / RMD-X) over RS485"
 
 [dependencies]
-mg4005-protocol = { workspace = true, features = ["alloc"] }
+lkmotor-protocol = { workspace = true, features = ["alloc"] }
 serialport = { workspace = true }
 thiserror = { workspace = true }
 log = { workspace = true }

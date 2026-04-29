@@ -1,7 +1,7 @@
-//! Error types for the MG4005 driver.
+//! Error types for the LK Motor driver.
 
-use mg4005_protocol::frame::{DecodeError, EncodeError};
-use mg4005_protocol::response::ParseError;
+use lkmotor_protocol::frame::{DecodeError, EncodeError};
+use lkmotor_protocol::response::ParseError;
 use thiserror::Error;
 
 #[derive(Debug, Error)]

@@ -1,9 +1,9 @@
-//! Protocol layer for the LKMTech MG4005 RS485 servo motor.
+//! Protocol layer for the LKMTech V3 servo motor family (MG / MS / RMD-X).
 //!
 //! This crate is `no_std` and performs no I/O. It encodes request frames into a
 //! caller-supplied byte buffer and decodes response frames from a borrowed
-//! slice. Wire I/O is the responsibility of the consumer (see the `mg4005`
-//! crate for a `serialport`-backed driver).
+//! slice. Wire I/O is the responsibility of the consumer (see the `lkmotor`
+//! crate for a `serialport`-backed RS485 driver).
 //!
 //! # Wire format
 //!
@@ -19,7 +19,7 @@
 //! - `hdr_sum  = (0x3E + cmd + id + len)         & 0xFF`
 //! - `data_sum = (sum of data bytes)             & 0xFF`  (omitted if `len == 0`)
 //!
-//! Verify command codes against your specific MG4005 firmware manual before
+//! Verify command codes against your specific motor's firmware manual before
 //! relying on them in production — the codes in [`Command`] follow the widely
 //! published V3 protocol but may differ on older or customised firmware.
 

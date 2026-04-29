@@ -1,16 +1,16 @@
-//! Probe a single MG4005 over RS485 and print its state.
+//! Probe a single LK Motor V3 servo over RS485 and print its state.
 //!
 //! ```ignore
-//! cargo run -p mg4005 --example probe -- --device /dev/ttyUSB0 --id 1
+//! cargo run -p lkmotor --example probe -- --device /dev/ttyUSB0 --id 1
 //! ```
 
 use std::time::Duration;
 
 use clap::Parser;
-use mg4005::{Mg4005, MotorId};
+use lkmotor::{MotorId, Rs485Driver};
 
 #[derive(Parser, Debug)]
-#[command(about = "Probe an MG4005 motor on RS485")]
+#[command(about = "Probe an LK Motor V3 servo on RS485")]
 struct Args {
     /// Serial device path (e.g., /dev/ttyUSB0).
     #[arg(short, long, default_value = "/dev/ttyUSB0")]
@@ -36,7 +36,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let motor_id = MotorId::new(args.id).ok_or("motor id must be 1..=32")?;
     let timeout = Duration::from_millis(args.timeout_ms);
 
-    let mut motor = Mg4005::open(&args.device, args.baud, timeout)?;
+    let mut motor = Rs485Driver::open(&args.device, args.baud, timeout)?;
 
     println!("== state 1 ==");
     match motor.read_state1(motor_id) {

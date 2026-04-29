@@ -1,11 +1,11 @@
 [package]
-name = "mg4005-protocol"
+name = "lkmotor-protocol"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
-description = "Pure protocol layer for the LKMTech MG4005 RS485 servo (no_std-friendly)"
+description = "Pure protocol layer for the LKMTech V3 servo motor family (no_std-friendly)"
 
 [features]
 default = []

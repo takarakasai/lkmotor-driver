@@ -1,4 +1,4 @@
-//! Synchronous serial driver for the MG4005.
+//! Synchronous serial (RS485) driver for the LK Motor V3 family.
 //!
 //! The driver is a thin wrapper around `serialport::SerialPort`: it owns the
 //! transmit/receive buffers, runs the protocol-layer codec, and polls for a
@@ -7,9 +7,9 @@
 use std::io::{Read, Write};
 use std::time::{Duration, Instant};
 
-use mg4005_protocol::frame::{DecodeError, MAX_FRAME, try_decode};
-use mg4005_protocol::request;
-use mg4005_protocol::response::{MotorState1, MotorState2, parse_state1, parse_state2};
+use lkmotor_protocol::frame::{DecodeError, MAX_FRAME, try_decode};
+use lkmotor_protocol::request;
+use lkmotor_protocol::response::{MotorState1, MotorState2, parse_state1, parse_state2};
 
 use crate::error::{Error, Result};
 use crate::motor_id::MotorId;
@@ -17,7 +17,7 @@ use crate::motor_id::MotorId;
 /// Default per-byte read timeout used when polling for a response.
 const READ_POLL_TIMEOUT: Duration = Duration::from_millis(20);
 
-/// An owned response frame returned from [`Mg4005::transact`].
+/// An owned response frame returned from [`Rs485Driver::transact`].
 #[derive(Debug, Clone)]
 pub struct Response {
     pub command: u8,
@@ -25,13 +25,14 @@ pub struct Response {
     pub data: Vec<u8>,
 }
 
-pub struct Mg4005 {
+/// RS485 (V3 protocol) driver for the LKMTech servo motor family.
+pub struct Rs485Driver {
     port: Box<dyn serialport::SerialPort>,
     rx_buf: Vec<u8>,
     response_timeout: Duration,
 }
 
-impl Mg4005 {
+impl Rs485Driver {
     /// Open the serial port and prepare the driver.
     pub fn open(device: &str, baud: u32, response_timeout: Duration) -> Result<Self> {
         let port = serialport::new(device, baud)
@@ -41,7 +42,7 @@ impl Mg4005 {
             .stop_bits(serialport::StopBits::One)
             .flow_control(serialport::FlowControl::None)
             .open()?;
-        log::info!("MG4005: opened {} @ {} baud", device, baud);
+        log::info!("lkmotor RS485: opened {} @ {} baud", device, baud);
         Ok(Self {
             port,
             rx_buf: Vec::with_capacity(MAX_FRAME * 2),
@@ -66,11 +67,11 @@ impl Mg4005 {
     /// Send a fully encoded frame on the bus.
     pub fn send_raw(&mut self, command: u8, motor_id: MotorId, data: &[u8]) -> Result<()> {
         let mut buf = [0u8; MAX_FRAME];
-        let n = mg4005_protocol::frame::encode(command, motor_id.get(), data, &mut buf)?;
+        let n = lkmotor_protocol::frame::encode(command, motor_id.get(), data, &mut buf)?;
         self.port.write_all(&buf[..n])?;
         self.port.flush()?;
         log::debug!(
-            "MG4005 TX: cmd=0x{:02X} id={} len={}",
+            "lkmotor TX: cmd=0x{:02X} id={} len={}",
             command,
             motor_id.get(),
             data.len()
@@ -95,7 +96,6 @@ impl Mg4005 {
         let mut scratch = [0u8; 64];
 
         loop {
-            // Try to consume one frame from the buffer.
             match try_decode(&self.rx_buf) {
                 Ok((frame, used)) => {
                     let resp = Response {
@@ -106,7 +106,7 @@ impl Mg4005 {
                     self.rx_buf.drain(..used);
                     if resp.motor_id == motor_id.get() {
                         log::debug!(
-                            "MG4005 RX: cmd=0x{:02X} id={} len={}",
+                            "lkmotor RX: cmd=0x{:02X} id={} len={}",
                             resp.command,
                             resp.motor_id,
                             resp.data.len()
@@ -114,11 +114,10 @@ impl Mg4005 {
                         return Ok(resp);
                     } else {
                         log::warn!(
-                            "MG4005: dropping unsolicited frame cmd=0x{:02X} id={}",
+                            "lkmotor: dropping unsolicited frame cmd=0x{:02X} id={}",
                             resp.command,
                             resp.motor_id
                         );
-                        // Loop and try the next frame.
                         continue;
                     }
                 }
@@ -139,7 +138,6 @@ impl Mg4005 {
                 });
             }
 
-            // Pull more bytes off the wire.
             match self.port.read(&mut scratch) {
                 Ok(0) => {}
                 Ok(n) => self.rx_buf.extend_from_slice(&scratch[..n]),
