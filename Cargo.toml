@@ -1,0 +1,20 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/mg4005-protocol",
+    "crates/mg4005",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+authors = ["Takara Kasai <takara.kasai@gmail.com>"]
+repository = "https://github.com/kasai-takara/mg4005-rs"
+description = "Rust driver for LKMTech (MyActuator) MG4005 servo motor over RS485"
+
+[workspace.dependencies]
+mg4005-protocol = { path = "crates/mg4005-protocol", version = "0.1.0" }
+serialport = "4"
+thiserror = "2"
+log = "0.4"
