@@ -35,6 +35,11 @@ pub enum Error {
 
     #[error("invalid motor id {0} (must be 1..=32)")]
     InvalidMotorId(u8),
+
+    #[error(
+        "Motor::set_position called before rezero() — absolute zero anchor not set for motor {motor_id}"
+    )]
+    PositionNotAnchored { motor_id: u8 },
 }
 
 impl From<EncodeError> for Error {

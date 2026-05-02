@@ -33,7 +33,7 @@ pub mod frame;
 pub mod request;
 pub mod response;
 
-pub use command::Command;
+pub use command::{Command, ControlParamId};
 pub use frame::{
     DecodeError, EncodeError, Frame, HEADER, HEADER_SIZE, MAX_DATA, MAX_FRAME, encode,
     encoded_size, try_decode,

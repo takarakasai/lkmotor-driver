@@ -40,3 +40,15 @@ path = "examples/spin_revs.rs"
 [[example]]
 name = "wake"
 path = "examples/wake.rs"
+
+[[example]]
+name = "dump_params"
+path = "examples/dump_params.rs"
+
+[[example]]
+name = "param_probe"
+path = "examples/param_probe.rs"
+
+[[example]]
+name = "dialect_probe"
+path = "examples/dialect_probe.rs"

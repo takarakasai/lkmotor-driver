@@ -5,7 +5,7 @@
 //! RS485 V3 manual for payload semantics — the comments below capture what is
 //! widely documented but should be treated as a starting point, not a contract.
 
-use crate::command::Command;
+use crate::command::{Command, ControlParamId};
 use crate::frame::{EncodeError, encode};
 
 /// Encode a no-payload command (motor on/off, state reads, etc.).
@@ -119,6 +119,25 @@ pub fn encode_position_multiturn_with_speed(
     encode(Command::PositionClosedLoop2.code(), motor_id, &data, out)
 }
 
+/// Read multi-turn absolute angle (`0x92`). No payload.
+pub fn encode_read_multi_turn_angle(motor_id: u8, out: &mut [u8]) -> Result<usize, EncodeError> {
+    encode_simple(Command::ReadMultiTurnAngle, motor_id, out)
+}
+
+/// Read a control parameter (`0xC0`).
+///
+/// The request payload is `[param_id, 0, 0, 0, 0, 0, 0]` (7 bytes); the motor
+/// echoes the same command code back with the value populated in `DATA[1..7]`.
+pub fn encode_read_control_param(
+    motor_id: u8,
+    param_id: ControlParamId,
+    out: &mut [u8],
+) -> Result<usize, EncodeError> {
+    let mut data = [0u8; 7];
+    data[0] = param_id.code();
+    encode(Command::ReadControlParam.code(), motor_id, &data, out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -162,6 +181,18 @@ mod tests {
         assert_eq!(frame.data.len(), 12);
         assert_eq!(i64::from_le_bytes(frame.data[0..8].try_into().unwrap()), -100);
         assert_eq!(u32::from_le_bytes(frame.data[8..12].try_into().unwrap()), 36000);
+    }
+
+    #[test]
+    fn read_control_param_payload() {
+        let mut buf = [0u8; MAX_FRAME];
+        let n =
+            encode_read_control_param(0x01, ControlParamId::PositionLoopPid, &mut buf).unwrap();
+        let (frame, _) = try_decode(&buf[..n]).unwrap();
+        assert_eq!(frame.command, Command::ReadControlParam.code());
+        assert_eq!(frame.data.len(), 7);
+        assert_eq!(frame.data[0], 0x0A);
+        assert!(frame.data[1..7].iter().all(|&b| b == 0));
     }
 
     #[test]

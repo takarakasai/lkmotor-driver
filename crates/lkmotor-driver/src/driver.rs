@@ -7,9 +7,13 @@
 use std::io::{Read, Write};
 use std::time::{Duration, Instant};
 
+use lkmotor_protocol::command::ControlParamId;
 use lkmotor_protocol::frame::{DecodeError, MAX_FRAME, try_decode};
 use lkmotor_protocol::request;
-use lkmotor_protocol::response::{MotorState1, MotorState2, parse_state1, parse_state2};
+use lkmotor_protocol::response::{
+    ControlParamValue, MotorState1, MotorState2, PidTriple, parse_control_param,
+    parse_multi_turn_angle, parse_state1, parse_state2, parse_state2_payload,
+};
 
 use crate::error::{Error, Result};
 use crate::motor_id::MotorId;
@@ -149,6 +153,30 @@ impl Rs485Driver {
         }
     }
 
+    /// Read raw bytes from the wire for `window`, regardless of whether they
+    /// form a valid frame. Diagnostic-only — returns whatever shows up.
+    pub fn read_raw_for(&mut self, window: Duration) -> Result<Vec<u8>> {
+        let deadline = Instant::now() + window;
+        let mut out = Vec::new();
+        let mut scratch = [0u8; 64];
+        // Drain anything we already buffered for the parser.
+        if !self.rx_buf.is_empty() {
+            out.extend_from_slice(&self.rx_buf);
+            self.rx_buf.clear();
+        }
+        while Instant::now() < deadline {
+            match self.port.read(&mut scratch) {
+                Ok(0) => {}
+                Ok(n) => out.extend_from_slice(&scratch[..n]),
+                Err(ref e)
+                    if e.kind() == std::io::ErrorKind::TimedOut
+                        || e.kind() == std::io::ErrorKind::WouldBlock => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
+        Ok(out)
+    }
+
     /// Discard any buffered bytes (queued + already-on-wire).
     pub fn flush_rx(&mut self) -> Result<()> {
         self.rx_buf.clear();
@@ -221,6 +249,57 @@ impl Rs485Driver {
         Ok(parse_state2(resp.command, &resp.data)?)
     }
 
+    /// Read one control parameter (`0xC0`). Returns the typed value.
+    ///
+    /// Side-effect-free — safe to call from a probe / dump tool. Note: writing
+    /// (`0xC1`) is RAM-only on V2.36 firmware (lost on power cycle).
+    pub fn read_control_param(
+        &mut self,
+        motor_id: MotorId,
+        param: ControlParamId,
+    ) -> Result<ControlParamValue> {
+        let mut buf = [0u8; MAX_FRAME];
+        let n = request::encode_read_control_param(motor_id.get(), param, &mut buf)?;
+        self.port.write_all(&buf[..n])?;
+        self.port.flush()?;
+        let resp = self.recv_for(motor_id)?;
+        Ok(parse_control_param(resp.command, &resp.data, param)?)
+    }
+
+    /// Convenience wrapper for the position-loop PID (`paramID = 0x0A`).
+    pub fn read_position_pid(&mut self, motor_id: MotorId) -> Result<PidTriple> {
+        match self.read_control_param(motor_id, ControlParamId::PositionLoopPid)? {
+            ControlParamValue::Pid(p) => Ok(p),
+            _ => unreachable!("parse_control_param returned wrong variant for PositionLoopPid"),
+        }
+    }
+
+    /// Convenience wrapper for the speed-loop PID (`paramID = 0x0B`).
+    pub fn read_speed_pid(&mut self, motor_id: MotorId) -> Result<PidTriple> {
+        match self.read_control_param(motor_id, ControlParamId::SpeedLoopPid)? {
+            ControlParamValue::Pid(p) => Ok(p),
+            _ => unreachable!("parse_control_param returned wrong variant for SpeedLoopPid"),
+        }
+    }
+
+    /// Convenience wrapper for the current-loop PID (`paramID = 0x0C`).
+    pub fn read_current_pid(&mut self, motor_id: MotorId) -> Result<PidTriple> {
+        match self.read_control_param(motor_id, ControlParamId::CurrentLoopPid)? {
+            ControlParamValue::Pid(p) => Ok(p),
+            _ => unreachable!("parse_control_param returned wrong variant for CurrentLoopPid"),
+        }
+    }
+
+    /// Closed-loop torque/current control (`0xA1`). `current_a` saturates to
+    /// the int16 limits after scaling (`±33 A` on MG, `±16.5 A` on MF).
+    pub fn torque_control(&mut self, motor_id: MotorId, current_a: f32) -> Result<Response> {
+        let mut buf = [0u8; MAX_FRAME];
+        let n = request::encode_torque_current(motor_id.get(), current_a, &mut buf)?;
+        self.port.write_all(&buf[..n])?;
+        self.port.flush()?;
+        self.recv_for(motor_id)
+    }
+
     /// Closed-loop speed control (`0xA2`). `centideg_per_s` = signed `0.01 deg/s`.
     pub fn speed_control(&mut self, motor_id: MotorId, centideg_per_s: i32) -> Result<Response> {
         let mut buf = [0u8; MAX_FRAME];
@@ -237,5 +316,51 @@ impl Rs485Driver {
         self.port.write_all(&buf[..n])?;
         self.port.flush()?;
         self.recv_for(motor_id)
+    }
+
+    /// Closed-loop multi-turn position control with max-speed cap (`0xA4`).
+    ///
+    /// `position_centideg` is a signed absolute angle in motor-frame `0.01 deg`.
+    /// `max_speed_centideg_per_s` is unsigned (motor picks the sign of motion).
+    /// The reply payload is **State2** (same layout as `0x9C`); use
+    /// [`parse_state2_from_response`](Self::parse_state2_from_response) to recover
+    /// (iq, speed, encoder) without a separate `0x9C` read.
+    pub fn position_control_with_speed(
+        &mut self,
+        motor_id: MotorId,
+        position_centideg: i64,
+        max_speed_centideg_per_s: u32,
+    ) -> Result<Response> {
+        let mut buf = [0u8; MAX_FRAME];
+        let n = request::encode_position_multiturn_with_speed(
+            motor_id.get(),
+            position_centideg,
+            max_speed_centideg_per_s,
+            &mut buf,
+        )?;
+        self.port.write_all(&buf[..n])?;
+        self.port.flush()?;
+        self.recv_for(motor_id)
+    }
+
+    /// Decode the State2 payload from any motion-control reply (`0xA1`/`0xA2`/
+    /// `0xA3`/`0xA4`/...) — bypasses the strict command-code check that
+    /// `parse_state2` performs.
+    pub fn parse_state2_from_response(&self, resp: &Response) -> Result<MotorState2> {
+        Ok(parse_state2_payload(&resp.data)?)
+    }
+
+    /// Read the motor's multi-turn absolute angle (`0x92`).
+    ///
+    /// Returns the signed angle in motor-frame `0.01 deg` (positive = clockwise
+    /// accumulated, negative = counterclockwise). Used to anchor an absolute
+    /// chirp/sweep against the motor's internal position counter.
+    pub fn read_multi_turn_angle(&mut self, motor_id: MotorId) -> Result<i64> {
+        let mut buf = [0u8; MAX_FRAME];
+        let n = request::encode_read_multi_turn_angle(motor_id.get(), &mut buf)?;
+        self.port.write_all(&buf[..n])?;
+        self.port.flush()?;
+        let resp = self.recv_for(motor_id)?;
+        Ok(parse_multi_turn_angle(resp.command, &resp.data)?)
     }
 }

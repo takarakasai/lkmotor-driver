@@ -62,6 +62,44 @@ pub enum Command {
     PositionClosedLoop3 = 0xA5,
     /// Closed-loop position control 4 (single-turn with direction and speed limit).
     PositionClosedLoop4 = 0xA6,
+
+    /// Read a control parameter (PID / limit / ramp). Param ID in `DATA[0]`.
+    ReadControlParam = 0xC0,
+    /// Write a control parameter to RAM (lost on power cycle).
+    WriteControlParamRam = 0xC1,
+}
+
+/// `DATA[0]` selector for `ReadControlParam` (`0xC0`) / `WriteControlParamRam` (`0xC1`).
+///
+/// Each ID has a fixed 6-byte value layout in `DATA[1..7]` — see
+/// [`crate::response::parse_control_param`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum ControlParamId {
+    /// Position-loop PID (Kp/Ki/Kd, each `u16` 0..=2000).
+    PositionLoopPid = 0x0A,
+    /// Speed-loop PID (Kp/Ki/Kd, each `u16` 0..=2000).
+    SpeedLoopPid = 0x0B,
+    /// Current-loop PID (Kp/Ki/Kd, each `u16` 0..=2000).
+    CurrentLoopPid = 0x0C,
+    /// Torque (current) limit, raw int16. MS: 0..=850, MF/MHF/MG: 0..=2000.
+    TorqueLimit = 0x1E,
+    /// Speed limit, int32 (0.01 deg/s units, 0..=600000).
+    SpeedLimit = 0x20,
+    /// Angle limit, int32 (0.01 deg units).
+    AngleLimit = 0x22,
+    /// Current ramp, int32 (0..=30000).
+    CurrentRamp = 0x24,
+    /// Speed ramp, int32 (1 dps/s units, 0..=600000).
+    SpeedRamp = 0x26,
+}
+
+impl ControlParamId {
+    /// Wire byte for this parameter selector.
+    #[inline]
+    pub const fn code(self) -> u8 {
+        self as u8
+    }
 }
 
 impl Command {

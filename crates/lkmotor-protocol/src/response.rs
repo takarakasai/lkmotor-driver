@@ -5,7 +5,7 @@
 //! Verify scaling against your firmware manual before relying on the SI
 //! conversions — they follow the widely published V3 protocol.
 
-use crate::command::Command;
+use crate::command::{Command, ControlParamId};
 
 /// Errors returned from the response parsers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -14,6 +14,8 @@ pub enum ParseError {
     TooShort { expected: usize, got: usize },
     /// Frame `command` does not match the expected response code.
     CommandMismatch { expected: u8, found: u8 },
+    /// Response `paramID` does not match the one we asked for.
+    ParamIdMismatch { expected: u8, found: u8 },
 }
 
 /// Decoded payload of a `0x9A` "motor state 1" response.
@@ -88,15 +90,107 @@ impl MotorState2 {
     }
 }
 
-/// Parse the payload of a `ReadMotorState2` (`0x9C`) response.
-pub fn parse_state2(command: u8, data: &[u8]) -> Result<MotorState2, ParseError> {
-    expect_cmd(Command::ReadMotorState2, command)?;
+/// Parse the 7-byte State2 payload without checking the command code.
+///
+/// State2 layout is shared by the explicit `0x9C` read **and** by the reply
+/// data of every motion-control command (`0xA1`/`0xA2`/`0xA3`/`0xA4`/...);
+/// only the wrapping command byte differs. Use this when you need to recover
+/// (iq, speed, encoder) from a position-control reply, for example.
+pub fn parse_state2_payload(data: &[u8]) -> Result<MotorState2, ParseError> {
     expect_len(data, 7)?;
     Ok(MotorState2 {
         temperature_c: data[0] as i8,
         iq_raw: i16::from_le_bytes([data[1], data[2]]),
         speed_deg_per_s: i16::from_le_bytes([data[3], data[4]]),
         encoder_raw: u16::from_le_bytes([data[5], data[6]]),
+    })
+}
+
+/// Parse the payload of a `ReadMotorState2` (`0x9C`) response.
+pub fn parse_state2(command: u8, data: &[u8]) -> Result<MotorState2, ParseError> {
+    expect_cmd(Command::ReadMotorState2, command)?;
+    parse_state2_payload(data)
+}
+
+/// Parse the payload of a `ReadMultiTurnAngle` (`0x92`) response.
+///
+/// Returns the multi-turn absolute angle in 0.01°/LSB (motor-frame).
+pub fn parse_multi_turn_angle(command: u8, data: &[u8]) -> Result<i64, ParseError> {
+    expect_cmd(Command::ReadMultiTurnAngle, command)?;
+    expect_len(data, 8)?;
+    let bytes: [u8; 8] = data[0..8].try_into().unwrap();
+    Ok(i64::from_le_bytes(bytes))
+}
+
+/// PID triple as exposed by the `0x0A`/`0x0B`/`0x0C` control parameters
+/// (raw integer units, 0..=2000 per the spec).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct PidTriple {
+    pub kp: u16,
+    pub ki: u16,
+    pub kd: u16,
+}
+
+/// Parsed value of a `ReadControlParam` (`0xC0`) response. Variant is selected
+/// by the [`ControlParamId`] echoed in `DATA[0]`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ControlParamValue {
+    /// `0x0A` / `0x0B` / `0x0C` PID triples.
+    Pid(PidTriple),
+    /// `0x1E` torque/current limit (raw int16).
+    TorqueLimit(i16),
+    /// `0x20` speed limit, 0.01 deg/s units.
+    SpeedLimit(i32),
+    /// `0x22` angle limit, 0.01 deg units.
+    AngleLimit(i32),
+    /// `0x24` current ramp.
+    CurrentRamp(i32),
+    /// `0x26` speed ramp, 1 dps/s units.
+    SpeedRamp(i32),
+}
+
+/// Parse the payload of a `ReadControlParam` (`0xC0`) response.
+///
+/// `expected` is the param ID we asked for — used to validate that the motor
+/// echoed the correct selector and to pick the correct decoding for `data[1..7]`.
+pub fn parse_control_param(
+    command: u8,
+    data: &[u8],
+    expected: ControlParamId,
+) -> Result<ControlParamValue, ParseError> {
+    expect_cmd(Command::ReadControlParam, command)?;
+    expect_len(data, 7)?;
+    if data[0] != expected.code() {
+        return Err(ParseError::ParamIdMismatch {
+            expected: expected.code(),
+            found: data[0],
+        });
+    }
+    let v = &data[1..7];
+    Ok(match expected {
+        ControlParamId::PositionLoopPid
+        | ControlParamId::SpeedLoopPid
+        | ControlParamId::CurrentLoopPid => ControlParamValue::Pid(PidTriple {
+            kp: u16::from_le_bytes([v[0], v[1]]),
+            ki: u16::from_le_bytes([v[2], v[3]]),
+            kd: u16::from_le_bytes([v[4], v[5]]),
+        }),
+        // Spec layout for these is `[0, 0, b0, b1, ...]` — value lives at offset 2.
+        ControlParamId::TorqueLimit => {
+            ControlParamValue::TorqueLimit(i16::from_le_bytes([v[2], v[3]]))
+        }
+        ControlParamId::SpeedLimit => {
+            ControlParamValue::SpeedLimit(i32::from_le_bytes([v[2], v[3], v[4], v[5]]))
+        }
+        ControlParamId::AngleLimit => {
+            ControlParamValue::AngleLimit(i32::from_le_bytes([v[2], v[3], v[4], v[5]]))
+        }
+        ControlParamId::CurrentRamp => {
+            ControlParamValue::CurrentRamp(i32::from_le_bytes([v[2], v[3], v[4], v[5]]))
+        }
+        ControlParamId::SpeedRamp => {
+            ControlParamValue::SpeedRamp(i32::from_le_bytes([v[2], v[3], v[4], v[5]]))
+        }
     })
 }
 
@@ -168,5 +262,50 @@ mod tests {
     fn state2_too_short() {
         let err = parse_state2(0x9C, &[0u8; 4]).unwrap_err();
         assert_eq!(err, ParseError::TooShort { expected: 7, got: 4 });
+    }
+
+    #[test]
+    fn control_param_pid_parses() {
+        // paramID=0x0A, kp=100 (0x0064), ki=20 (0x0014), kd=5 (0x0005)
+        let payload = [0x0A, 0x64, 0x00, 0x14, 0x00, 0x05, 0x00];
+        let v = parse_control_param(
+            Command::ReadControlParam.code(),
+            &payload,
+            ControlParamId::PositionLoopPid,
+        )
+        .unwrap();
+        assert_eq!(
+            v,
+            ControlParamValue::Pid(PidTriple {
+                kp: 100,
+                ki: 20,
+                kd: 5,
+            })
+        );
+    }
+
+    #[test]
+    fn control_param_speed_limit_parses() {
+        // paramID=0x20, value=360000 = 0x57E40 (0x40, 0x7E, 0x05, 0x00)
+        let payload = [0x20, 0x00, 0x00, 0x40, 0x7E, 0x05, 0x00];
+        let v = parse_control_param(
+            Command::ReadControlParam.code(),
+            &payload,
+            ControlParamId::SpeedLimit,
+        )
+        .unwrap();
+        assert_eq!(v, ControlParamValue::SpeedLimit(360_000));
+    }
+
+    #[test]
+    fn control_param_id_mismatch() {
+        let payload = [0x0B, 0, 0, 0, 0, 0, 0];
+        let err = parse_control_param(
+            Command::ReadControlParam.code(),
+            &payload,
+            ControlParamId::PositionLoopPid,
+        )
+        .unwrap_err();
+        assert!(matches!(err, ParseError::ParamIdMismatch { .. }));
     }
 }
