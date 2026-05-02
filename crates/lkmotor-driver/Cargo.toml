@@ -28,3 +28,15 @@ path = "examples/scan.rs"
 [[example]]
 name = "dump"
 path = "examples/dump.rs"
+
+[[example]]
+name = "spin"
+path = "examples/spin.rs"
+
+[[example]]
+name = "spin_revs"
+path = "examples/spin_revs.rs"
+
+[[example]]
+name = "wake"
+path = "examples/wake.rs"
