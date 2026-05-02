@@ -9,7 +9,7 @@ The workspace is split in two:
 | Crate              | Purpose                                                                                | `no_std` |
 | ------------------ | -------------------------------------------------------------------------------------- | -------- |
 | `lkmotor-protocol` | Pure protocol layer — frame encode/decode, command codes, response parsers.            | yes      |
-| `lkmotor`          | Synchronous RS485 driver wrapping `serialport` for Linux/Windows/macOS USB-RS485.      | no       |
+| `lkmotor-driver`   | Synchronous RS485 driver wrapping `serialport` for Linux/Windows/macOS USB-RS485.      | no       |
 
 The protocol crate performs no I/O and no allocation, so it can be reused on
 embedded targets (STM32, RP2040, etc.) by pairing it with whatever serial HAL
@@ -32,7 +32,7 @@ Command codes follow the LK-Tech V3 RS485 protocol — see the table in
 
 ```rust
 use std::time::Duration;
-use lkmotor::{Rs485Driver, MotorId};
+use lkmotor_driver::{Rs485Driver, MotorId};
 
 let mut motor = Rs485Driver::open("/dev/ttyUSB0", 115_200, Duration::from_millis(100))?;
 let id = MotorId::new(1).unwrap();
@@ -48,7 +48,7 @@ motor.motor_stop(id)?;
 CLI probe:
 
 ```bash
-cargo run -p lkmotor --example probe -- --device /dev/ttyUSB0 --baud 115200 --id 1
+cargo run -p lkmotor-driver --example probe -- --device /dev/ttyUSB0 --baud 115200 --id 1
 ```
 
 ## Status
@@ -71,4 +71,7 @@ scaling (gear ratio, torque-per-LSB, encoder bits) varies.
 
 ## License
 
-MIT OR Apache-2.0
+Copyright 2026 Takara Kasai
+
+Licensed under the Apache License, Version 2.0 ([LICENSE](LICENSE) or
+<http://www.apache.org/licenses/LICENSE-2.0>).

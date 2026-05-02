@@ -3,8 +3,8 @@
 //!
 //! ```no_run
 //! use std::time::Duration;
-//! use lkmotor::{Rs485Driver, MotorId};
-//! use lkmotor::protocol::Command;
+//! use lkmotor_driver::{Rs485Driver, MotorId};
+//! use lkmotor_driver::protocol::Command;
 //!
 //! let mut motor = Rs485Driver::open("/dev/ttyUSB0", 115_200, Duration::from_millis(50)).unwrap();
 //! let state = motor.read_state2(MotorId::new(1).unwrap()).unwrap();

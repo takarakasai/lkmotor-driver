@@ -1,13 +1,13 @@
 //! Probe a single LK Motor V3 servo over RS485 and print its state.
 //!
 //! ```ignore
-//! cargo run -p lkmotor --example probe -- --device /dev/ttyUSB0 --id 1
+//! cargo run -p lkmotor-driver --example probe -- --device /dev/ttyUSB0 --id 1
 //! ```
 
 use std::time::Duration;
 
 use clap::Parser;
-use lkmotor::{MotorId, Rs485Driver};
+use lkmotor_driver::{MotorId, Rs485Driver};
 
 #[derive(Parser, Debug)]
 #[command(about = "Probe an LK Motor V3 servo on RS485")]
