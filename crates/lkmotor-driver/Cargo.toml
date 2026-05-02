@@ -20,3 +20,11 @@ clap = { version = "4", features = ["derive"] }
 [[example]]
 name = "probe"
 path = "examples/probe.rs"
+
+[[example]]
+name = "scan"
+path = "examples/scan.rs"
+
+[[example]]
+name = "dump"
+path = "examples/dump.rs"
