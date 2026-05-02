@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
-description = "Driver for the LKMTech V3 servo motor family (MG / MS / RMD-X) over RS485"
+description = "Rust driver for LKMTech V3 servo motors (MG / MS / RMD-X) over RS485"
 
 [dependencies]
 lkmotor-protocol = { workspace = true, features = ["alloc"] }
