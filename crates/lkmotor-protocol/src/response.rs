@@ -52,6 +52,12 @@ pub fn parse_state1(command: u8, data: &[u8]) -> Result<MotorState1, ParseError>
     })
 }
 
+/// Encoder period for State2 / ReadEncoder responses. The single-turn encoder
+/// reading wraps at this value; physical encoders may have fewer effective
+/// bits (e.g. 14) but the wire field spans the full `u16` range and rolls
+/// over at `2^16`.
+pub const ENCODER_PERIOD: u32 = 65_536;
+
 /// Decoded payload of a `0x9C` "motor state 2" response.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MotorState2 {
@@ -59,9 +65,12 @@ pub struct MotorState2 {
     pub temperature_c: i8,
     /// Torque current as raw int16 (`±2048` ≈ `±33 A`).
     pub iq_raw: i16,
-    /// Speed in degrees per second (signed).
+    /// Speed in degrees per second (signed) on the **motor shaft** (pre-gearbox).
+    /// Divide by the gear ratio for output-shaft speed.
     pub speed_deg_per_s: i16,
-    /// Raw 14-bit encoder position (0..=16383).
+    /// Raw single-turn encoder position on the motor shaft, wrapping at
+    /// [`ENCODER_PERIOD`] (= 65536). Increment with wrap correction to track
+    /// multi-turn motion.
     pub encoder_raw: u16,
 }
 
@@ -72,10 +81,10 @@ impl MotorState2 {
         f32::from(self.iq_raw) * (33.0 / 2048.0)
     }
 
-    /// Encoder position as a fraction of one revolution (`0.0..1.0`).
+    /// Encoder position as a fraction of one motor-shaft revolution (`0.0..1.0`).
     #[inline]
     pub fn encoder_fraction(self) -> f32 {
-        f32::from(self.encoder_raw) / 16384.0
+        f32::from(self.encoder_raw) / ENCODER_PERIOD as f32
     }
 }
 
@@ -145,7 +154,7 @@ mod tests {
         assert!((s.current_amps() - 16.5).abs() < 0.05);
         assert_eq!(s.speed_deg_per_s, -360);
         assert_eq!(s.encoder_raw, 8192);
-        assert!((s.encoder_fraction() - 0.5).abs() < 1e-3);
+        assert!((s.encoder_fraction() - 8192.0 / 65536.0).abs() < 1e-4);
     }
 
     #[test]

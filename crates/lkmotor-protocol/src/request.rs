@@ -79,7 +79,9 @@ pub fn encode_torque_current(
 
 /// Closed-loop speed control (`0xA2`).
 ///
-/// `speed_centideg_per_s` is the target speed in `0.01 deg/s` units (signed).
+/// `speed_centideg_per_s` is the target speed in `0.01 deg/s` units (signed)
+/// on the **motor shaft** (pre-gearbox). For geared motors, multiply the
+/// desired output speed by the gear ratio before encoding.
 pub fn encode_speed(
     motor_id: u8,
     speed_centideg_per_s: i32,
