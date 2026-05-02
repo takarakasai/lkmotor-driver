@@ -42,6 +42,18 @@ name = "wake"
 path = "examples/wake.rs"
 
 [[example]]
+name = "mit_hold"
+path = "examples/mit_hold.rs"
+
+[[example]]
+name = "mit_chirp"
+path = "examples/mit_chirp.rs"
+
+[[example]]
+name = "pos_chirp"
+path = "examples/pos_chirp.rs"
+
+[[example]]
 name = "dump_params"
 path = "examples/dump_params.rs"
 
