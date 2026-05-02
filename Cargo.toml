@@ -2,7 +2,7 @@
 resolver = "2"
 members = [
     "crates/lkmotor-protocol",
-    "crates/lkmotor",
+    "crates/lkmotor-driver",
 ]
 
 [workspace.package]
