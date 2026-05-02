@@ -3,3 +3,4 @@
 Cargo.lock
 Cargo.lock.bak
 .DS_Store
+/.venv/
