@@ -17,12 +17,17 @@ pub enum ParseError {
 }
 
 /// Decoded payload of a `0x9A` "motor state 1" response.
+///
+/// Wire layout (7 bytes, observed on MG/MS V3 firmware):
+/// `temp[i8] | voltage_lo | voltage_hi | reserved[3] | error_state[u8]`
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MotorState1 {
     /// Motor temperature in degrees Celsius.
     pub temperature_c: i8,
-    /// Voltage in 0.1 V units (e.g. `240` = 24.0 V).
-    pub voltage_decivolt: u16,
+    /// Voltage in 0.01 V units (e.g. `2400` = 24.00 V) on current MG/MS V3
+    /// firmware. Some legacy MG manuals list 0.1 V LSB — verify against the
+    /// firmware revision if you see values 10× too large.
+    pub voltage_centivolt: u16,
     /// Error flag bitfield (firmware-specific).
     pub error_state: u8,
 }
@@ -31,7 +36,7 @@ impl MotorState1 {
     /// Voltage in volts.
     #[inline]
     pub fn voltage_v(self) -> f32 {
-        f32::from(self.voltage_decivolt) * 0.1
+        f32::from(self.voltage_centivolt) * 0.01
     }
 }
 
@@ -41,8 +46,8 @@ pub fn parse_state1(command: u8, data: &[u8]) -> Result<MotorState1, ParseError>
     expect_len(data, 7)?;
     Ok(MotorState1 {
         temperature_c: data[0] as i8,
-        // bytes 1-2: reserved on most firmware
-        voltage_decivolt: u16::from_le_bytes([data[3], data[4]]),
+        voltage_centivolt: u16::from_le_bytes([data[1], data[2]]),
+        // bytes 3-5: reserved
         error_state: data[6],
     })
 }
@@ -116,13 +121,13 @@ mod tests {
 
     #[test]
     fn state1_parses() {
-        // temp=25°C, voltage=24.0V (240 = 0x00F0), error=0
-        let payload = [25, 0, 0, 0xF0, 0x00, 0, 0];
+        // temp=25°C, voltage=24.00V (2400 = 0x0960), error=0x07
+        let payload = [25, 0x60, 0x09, 0, 0, 0, 0x07];
         let s = parse_state1(Command::ReadMotorState1.code(), &payload).unwrap();
         assert_eq!(s.temperature_c, 25);
-        assert_eq!(s.voltage_decivolt, 240);
+        assert_eq!(s.voltage_centivolt, 2400);
         assert!((s.voltage_v() - 24.0).abs() < 1e-3);
-        assert_eq!(s.error_state, 0);
+        assert_eq!(s.error_state, 0x07);
     }
 
     #[test]
